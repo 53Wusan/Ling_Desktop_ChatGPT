@@ -1,0 +1,24 @@
+# Only reviewed source files and runtime art belong here.
+/*
+!/.gitignore
+!/README.md
+!/autumn.png
+!/autumn.py
+!/butterfly.py
+!/check_transparency.py
+!/daily-knit.png
+!/daily_preview.py
+!/focus.py
+!/install.ps1
+!/ling.pyw
+!/monitor.py
+!/requirements.txt
+!/screens.py
+!/seasons_preview.py
+!/spring.png
+!/sprite.py
+!/summer.png
+!/test_art.py
+!/test_focus.py
+!/wardrobe.py
+!/winter.png
