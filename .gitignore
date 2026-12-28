@@ -8,7 +8,10 @@
 !/check_transparency.py
 !/daily-knit.png
 !/daily_preview.py
-!/focus.py
+!/companion.py
+!/home.png
+!/home-motion.png
+!/home_preview.py
 !/install.ps1
 !/ling.pyw
 !/monitor.py
@@ -19,6 +22,5 @@
 !/sprite.py
 !/summer.png
 !/test_art.py
-!/test_focus.py
 !/wardrobe.py
 !/winter.png

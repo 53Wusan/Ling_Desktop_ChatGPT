@@ -17,7 +17,7 @@ def sprite(mood, t):
     im=Image.new('RGBA',(48,48))
     d=ImageDraw.Draw(im)
     sleep=mood=='sleep'
-    work=mood in ('focus','work')
+    work=mood=='work'
     yay=mood in ('done','pat')
     wave=mood in ('wave','ask')
     worry=mood=='oops'
@@ -144,11 +144,6 @@ def sprite(mood, t):
     tile(22,14+off,4,1,white)
     if not sleep:
         tile(26,37-hop,4,3,'#b26b60');tile(26,37-hop,4,2,gold);tile(27,37-hop,1,1,white)
-    if mood=='focus':
-        h=6+breath
-        tile(39,h+1,10,7,ink);tile(40,h,8,9,ink)
-        tile(40,h+2,8,5,'#ff596d');tile(41,h+1,6,7,'#ff7581')
-        tile(41,h+3,2,2,white);tile(41,h,6,1,mint);tile(44,h-2,2,3,mint)
     if mood=='tea':
         tile(30,40,5,5,white);tile(31,41,3,3,shade)
         tile(22,39,10,7,ink);tile(23,39,8,6,mint)
@@ -162,7 +157,7 @@ if __name__=='__main__':
     frames=[]
     for i in range(24):
         frame=Image.new('RGB',(1008,192),'#151929')
-        for j,m in enumerate(['idle','focus','tea','pat','sleep','done']):
+        for j,m in enumerate(['idle','work','tea','pat','sleep','done']):
             a=sprite(m,i).resize((168,168),0)
             frame.paste(a,(168*j,12),a)
         frames.append(frame)

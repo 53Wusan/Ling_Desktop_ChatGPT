@@ -13,6 +13,7 @@ if ct.windll.kernel32.GetLastError()==183 and '--preview' not in sys.argv:
 bg='#111825'; ink='#f3f6ff'; dim='#a4b2c9'; mint='#64e5c2'; gold='#ffbd75'; violet='#b4a3ff'; red='#ff868e'
 from wardrobe import render,NAMES,ORDER,DEFAULT
 from autumn import Layer,Surface,rounded
+from companion import Dwell,gesture
 from butterfly import FPS,DURATION,visit_frame
 testing='--preview' in sys.argv
 
@@ -22,15 +23,8 @@ pet=tk.Canvas(root,bg=key,highlightthickness=0);pet.pack(fill='both',expand=True
 pref=DATA/'settings.json'
 try: opts=json.loads(pref.read_text())
 except Exception: opts={}
-from focus import Timer
-from pathlib import Path
-import tempfile
-if testing: sandbox=tempfile.TemporaryDirectory()
-timer=Timer(Path(sandbox.name)/'focus.json' if testing else DATA/'focus.json')
 opacity=opts.get('opacity',85)
-sound=opts.get('sound',True)
 white=ink
-celebrate=0
 scale=max(1,u.GetDpiForSystem()/96)
 outfit=opts.get('outfit',DEFAULT)
 if outfit not in NAMES:outfit=DEFAULT
@@ -61,6 +55,7 @@ def network():
         wake.wait(300);wake.clear()
 if testing:
     state=([],[],[],(0,{}),None)
+    outfit,visible,pet_size,top=DEFAULT,True,144,True
 else:
     for job in [reader,network]: threading.Thread(target=job,daemon=True).start()
 def rect(x,y,w,h,c,r=0):
@@ -104,7 +99,7 @@ panel.attributes('-topmost',top)
 canvas=tk.Canvas(panel,bg=key,highlightthickness=0)
 canvas.pack(fill='both',expand=True)
 page='main' if visible else ''
-sizes={'main':(196,110),'menu':(188,92),'focus':(254,150),'closet':(354,278)}
+sizes={'main':(196,110),'menu':(188,92),'closet':(354,390)}
 buttons=[]
 hot=''
 W,H=sizes.get(page,(0,0))
@@ -114,38 +109,30 @@ hint=''
 hint_until=0
 def save():
     if testing:return
+    opts.pop('sound',None)
     opts.update(outfit=outfit,mode=int(visible),pos=position(x,y),top=top)
     pref.write_text(json.dumps(opts))
 
+def panel_position(r):
+    w,h=round(W*scale),round(H*scale)
+    right=x+round((pet_size-6)*scale)
+    left=x+round(6*scale)-w
+    px=right if right+w<=r.right else left
+    py=y+round((pet_size-H)*scale/2)
+    return max(r.left,min(px,r.right-w)),max(r.top,min(py,r.bottom-h))
+
 def locate():
     if not page:return
-    r=area(x+20,y+20)
-    w,h=round(W*scale),round(H*scale)
-    right=x+int((pet_size-6)*scale)
-    left=x+int(6*scale)-w
-    px=right if right+w<=r.right else left
-    py=y+int((pet_size-H)*scale/2)
-    px=max(r.left,min(px,r.right-w))
-    py=max(r.top,min(py,r.bottom-h))
-    u.SetWindowPos(panel_id,0,px,py,w,h,0x14)
+    px,py=panel_position(area(x+20,y+20))
+    u.SetWindowPos(panel_id,0,px,py,round(W*scale),round(H*scale),0x14)
 
 def place():
-    global x,y,scale
-    offset=round(pet_size*scale/2)
-    r=area(x+offset,y+offset)
-    new_scale=density(monitor(x+offset,y+offset))
-    changed=scale!=new_scale
-    if changed:
-        scale=new_scale
-        typeface.cache_clear()
-        glyph.cache_clear()
-        x+=offset-round(pet_size*scale/2)
-        y+=offset-round(pet_size*scale/2)
-    n=int(pet_size*scale)
+    global x,y
+    n=round(pet_size*scale)
+    r=area(x+n//2,y+n//2)
     x=max(r.left,min(x,r.right-n));y=max(r.top,min(y,r.bottom-n))
     u.SetWindowPos(hwnd,0,x,y,n,n,0x14)
     locate()
-    if changed:draw()
 
 def show(which):
     global page,W,H,hot,visible,hint_until,tools_open
@@ -186,28 +173,74 @@ def autostart():
 def open_codex():
     subprocess.Popen(['explorer.exe',r'shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App'])
 def wear(index):
-    global outfit
+    global outfit,visitor,idle_since,action
+    action=None;visitor=None;idle_since=time.monotonic()
     outfit=index
+    if outfit==10:begin("hello")
     if not testing:render(outfit,'idle',0,144).save(DATA/'ling.ico')
     if page=='closet':home()
     else:save();draw()
+dragged=False
 def press(e):
-    global origin
-    origin=e.x_root,e.y_root,x,y
-def move(e):
-    global x,y
+    global origin,dragged
+    dragged=False
+    # Store the grip point in logical units so the cursor stays on the same feature.
+    from_panel=e.widget==canvas
+    r=RECT()
+    u.GetWindowRect(panel_id if from_panel else hwnd,ct.byref(r))
+    origin=(e.x_root,e.y_root,(e.x_root-r.left)/scale,(e.y_root-r.top)/scale,from_panel,r.left>x)
+
+def move(e,settle=False):
+    global x,y,scale,dragged
     if not origin:return
-    dx,dy=e.x_root-origin[0],e.y_root-origin[1]
-    if abs(dx)+abs(dy)<5:return
-    x,y=origin[2]+dx,origin[3]+dy
-    u.SetWindowPos(hwnd,0,x,y,0,0,0x15)
-    locate()
+    sx,sy,gx,gy,from_panel,on_right=origin
+    mx,my=e.x_root,e.y_root
+    if not dragged and abs(mx-sx)+abs(my-sy)<5:return
+    dragged=True
+    r=area(mx,my)
+    dpi=density(monitor(mx,my))
+    changed=scale!=dpi
+    if changed:
+        scale=dpi
+        typeface.cache_clear()
+        glyph.cache_clear()
+    n=round(pet_size*scale)
+    px,py=mx-round(gx*scale),my-round(gy*scale)
+    # Let the grabbed window straddle adjacent displays until the drop.
+    across_left=not settle and monitor(r.left-1,my).value!=monitor(mx,my).value and area(r.left-1,my).right==r.left
+    across_right=not settle and monitor(r.right,my).value!=monitor(mx,my).value and area(r.right,my).left==r.right
+    def fit(left,width):
+        if not across_left:left=max(r.left,left)
+        if not across_right:left=min(left,r.right-width)
+        return left
+    if from_panel:
+        px=fit(px,round(W*scale))
+        py=max(r.top,min(py,r.bottom-round(H*scale)))
+        left=px-round((pet_size-6)*scale)
+        right=px+round((W-6)*scale)
+        x=left if left>=r.left and (on_right or right+n>r.right) else right
+        y=py-round((pet_size-H)*scale/2)
+    else:
+        x,y=px,py
+    x=fit(x,n);y=max(r.top,min(y,r.bottom-n))
+    if not from_panel and page:px,py=panel_position(r)
+    if changed:
+        # Submit the new position and native-size bitmap in a single compositor update.
+        layer.destination=(x,y)
+        layer.last=None
+        if page:panel_layer.destination=(px,py)
+        draw()
+        if not layer_failed and not panel_failed:return
+    u.SetWindowPos(hwnd,0,x,y,n,n,0x14)
+    if page:u.SetWindowPos(panel_id,0,px,py,round(W*scale),round(H*scale),0x14)
+
 def release(e):
     global origin,tap
     if not origin:return
-    start=origin;origin=None
-    if abs(e.x_root-start[0])+abs(e.y_root-start[1])>4:
-        tap=None;place();save();return
+    if dragged or abs(e.x_root-origin[0])+abs(e.y_root-origin[1])>4:
+        move(e,True)
+        tap=None;origin=None;save();return
+    origin=None
     if e.widget==pet:
         if page=='menu':home();return
         now=time.monotonic()
@@ -264,11 +297,13 @@ def cycle(e):
 def pat():
     global touch_until,idle_since,last_pose,visitor
     visitor=None
+    if outfit==10:begin('stretch' if scene and scene[0]=='sleep' else 'snuggle')
     last_pose=None;idle_since=time.monotonic();touch_until=idle_since+2.5;draw()
     root.after(2510,draw)
 
 def invite(event=None):
-    global visitor,last_pose,touch_until
+    global visitor,last_pose,touch_until,action
+    action=None
     visitor=time.perf_counter()
     last_pose=None
     touch_until=0
@@ -278,39 +313,16 @@ def button(X,Y,w,h,fn,tip=''):
     buttons.append((X,Y,w,h,fn,tip))
 def target(X,Y):
     return next((b for b in reversed(buttons) if b[0]<=X<b[0]+b[2] and b[1]<=Y<b[1]+b[3]),None)
-def act(cmd):
-    timer.action(cmd);draw()
 def notify(text):
     global hint,hint_until
     hint=text;hint_until=time.monotonic()+1.5;draw()
 def recheck():
     wake.set();notify('正在探测网络…')
-def quick():
-    act('toggle')
-    notify('倒计时已暂停' if timer.start is None else '倒计时已开始')
-def close_icon():
-    label(W-18,17,'×',19,dim,False,'center')
-    button(W-36,0,36,34,lambda:show('') if page=='main' else home(),'关闭')
 def switch(y0,name,flag,fn):
     label(17,y0,name,13,ink)
     rect(W-53,y0-9,35,18,mint if flag else '#48516b',9)
     rect(W-33 if flag else W-50,y0-6,12,12,bg if flag else white,6)
     button(0,y0-20,W,40,fn)
-def focus_view():
-    close_icon()
-    label(16,19,'专注统计',13,ink,True)
-    running=timer.start is not None
-    fresh=not running and timer.left==timer.duration
-    label(15,55,timer_text(),20,mint,True)
-    length=fresh and timer.phase=='focus'
-    for j,(name,cmd) in enumerate([('暂停' if running else '继续' if not fresh else '开始','toggle'),('换时长' if length else '跳过' if fresh else '结束','length' if length else 'end')]):
-        rect(90+76*j,40,68,30,'#29334c',9)
-        label(124+76*j,55,name,12,ink,True,'center')
-        button(90+76*j,40,68,30,lambda cmd=cmd:act(cmd))
-    for j,(sec,num) in enumerate(timer.totals()):
-        label(17,92+j*30,['今日','累计'][j],12,dim)
-        label(234,92+j*30,f'{duration(sec)}   ·   {num} 轮',13,ink,True,'e')
-
 @lru_cache(32)
 def glyph(kind,color):
     im=Image.new('RGBA',(110,110))
@@ -327,11 +339,6 @@ def glyph(kind,color):
     elif kind=='codex':
         d.rounded_rectangle((6,14,104,96),22,outline=color,width=8)
         line(-5,-3,-2,0,-5,3);line(0,3,5,3)
-    elif kind=='pause':
-        for x0 in (29,64):d.rounded_rectangle((x0,18,x0+16,94),5,fill=color)
-    else:
-        d.ellipse((14,20,96,102),outline=color,width=8)
-        line(-2,-9,2,-9);line(0,-3,0,1,3,3)
     return im.resize((round(22*scale),)*2,Image.Resampling.LANCZOS)
 def main_view(main,stage,active,stale,data,stamp,hist,err):
     label(12,15,clock(time.time()),14,ink,True)
@@ -350,23 +357,16 @@ def main_view(main,stage,active,stale,data,stamp,hist,err):
         rect(X,66,80,3,'#343c53',1)
         if v:rect(X,66,v*.8,3,c,1)
         button(X,46,83,26,lambda:None,reset+'后重置' if v!=None else '额度待更新')
-    running=timer.start is not None
-    text=timer.notice or ('暂停' if running else '继续' if timer.left!=timer.duration else '开始专注' if timer.phase=='focus' else '开始休息')
-    tools=[('pause' if running else 'clock','#ff9da9',quick,text),('shirt',violet,lambda:show('closet'),'换肤'),('net',net_color,recheck,'网络检测'),('codex',ink,open_codex,'启动 Codex')]
-    keep_timer=running or timer.notice or timer.left!=timer.duration
-    for X,(kind,color,fn,tip) in zip((16,96,137,178),tools):
-        is_timer=kind in ('clock','pause')
-        if not tools_open and not (is_timer and keep_timer):continue
+    tools=[('shirt',violet,lambda:show('closet'),'换肤'),('net',net_color,recheck,'网络检测'),('codex',ink,open_codex,'启动 Codex')]
+    for X,(kind,color,fn,tip) in zip((56,98,140),tools):
+        if not tools_open:break
         if kind=='net' and hist:
             ts,nic,ms=hist[-1]
             tip=(f'{ms} ms' if ms is not None else nic)+' · 重测'
         base='#354358' if hot==tip else bg
-        rect(X-14,80,72 if is_timer else 28,28,base,14)
+        rect(X-14,80,28,28,base,14)
         panel_image.alpha_composite(glyph(kind,color),(round((X-11)*scale),round(83*scale)))
         button(X-14,80,28,28,fn,tip)
-    if tools_open or keep_timer:
-        label(50,94,timer.notice or timer_text(),10 if timer.notice else 12,'#ffb5c1',True,'center',46)
-        button(30,80,44,28,lambda:show('focus'),'统计与时长')
     msg=hint if time.monotonic()<hint_until else hot
     if msg and msg!='关闭':
         rect(61,5,103,20,bg)
@@ -398,17 +398,30 @@ deadline=epoch
 last_pose=None
 frames=[]
 def current_picture(now):
-    global epoch,last_pose,visitor
+    global epoch,last_pose,visitor,action
     mood,size,resting=scene
     pose=(outfit,mood,resting)
     if pose!=last_pose:
         last_pose=pose
         epoch=now
     elapsed=now-epoch
+    if action:
+        name,start=action
+        if name=='smile':
+            if now-start<1.15 and mood!='ask':
+                return display_frame('wave',int((now-start)*10),size)
+            action=None
+            index=None
+        else:index=gesture(name,now-start)
+        if mood=='ask' or outfit!=10 or index is None:action=None
+        else:return display_frame('gesture',index,size)
     if visitor is not None:
         if now-visitor<DURATION and mood!='ask':
             return display_frame('butterfly',int((now-visitor)*FPS),size)
         visitor=None
+    if outfit==10 and resting and now-idle_since>=116:
+        index=gesture('yawn',now-idle_since-116)
+        return display_frame('gesture',6 if index is None else index,size)
     if resting:
         k=visit_frame(elapsed)
         if k is not None:return display_frame('butterfly',k,size)
@@ -424,10 +437,7 @@ def display_frame(mood,k,size,gaze=(0,0),lid=0):
     global layer_failed
     if layer_failed:return fallback_photo(render(outfit,mood,k,size,gaze,lid))
     try:
-        caption=''
-        if not visible and (timer.start is not None or timer.notice or timer.left!=timer.duration):
-            caption=timer.notice or (('休 ' if timer.phase=='break' else '')+timer_text())
-        layer.show(mood,k,size,caption,outfit,gaze,lid,scale)
+        layer.show(mood,k,size,outfit,gaze,lid,scale)
     except Exception as exc:
         layer_failed=True
         layer.leave(1)
@@ -435,9 +445,71 @@ def display_frame(mood,k,size,gaze=(0,0),lid=0):
         root.after_idle(draw)
         return fallback_photo(render(outfit,mood,k,size,gaze,lid))
 
+avoid=Dwell()
+action=None
+last_hello=time.perf_counter()-25
+near_since=None
+away_since=time.perf_counter()
+passing=False
+def begin(name):
+    global action
+    action=(name,time.perf_counter())
+
+def passthrough(enabled,alpha):
+    global passing
+    if passing!=enabled:
+        for handle in (hwnd,panel_id):
+            flags=u.GetWindowLongW(handle,-20)
+            u.SetWindowLongW(handle,-20,flags|0x20 if enabled else flags & ~0x20)
+        passing=enabled
+    for surface in (layer,panel_layer):
+        if surface.fade==alpha:continue
+        surface.fade=alpha
+        if surface.active and surface.dc and (surface==layer or page):
+            surface.upload()
+
+def proximity(now,point=None):
+    global near_since,last_hello,away_since,idle_since
+    if point is None:
+        point=POINT()
+        if not u.GetCursorPos(ct.byref(point)):return
+    dx=(point.x-x)/scale;dy=(point.y-y)/scale
+    pad=6 if passing else 0
+    on_pet=-pad<=dx<pet_size+pad and -pad<=dy<pet_size+pad
+    on_card=False
+    control=False
+    if page=='main':
+        r=RECT()
+        u.GetWindowRect(panel_id,ct.byref(r))
+        px,py=(point.x-r.left)/scale,(point.y-r.top)/scale
+        on_card=-pad<=px<W+pad and -pad<=py<74+pad
+        control=0<=px<W and (74<=py<110 or (px>164 and 0<=py<31))
+    if not passing:
+        # Test real opaque pixels only on entry. A faded window no longer receives hits.
+        under=u.GetAncestor(u.WindowFromPoint(point),2)
+        on_pet=on_pet and under==hwnd
+        on_card=on_card and under==panel_id
+    protected=(page not in ('','main') or origin is not None or control or
+               now<touch_until or visitor is not None or layer_failed or panel_failed)
+    if on_pet and not protected and not passing:
+        if near_since is None:near_since=now
+        if (not action and now-near_since>.23 and now-last_hello>25
+                and now-away_since>2 and scene and scene[0] in ('sleep','idle','think','work')):
+            last_hello=now
+            begin(('stretch' if scene[0]=='sleep' else 'hello') if outfit==10 else 'smile')
+            idle_since=time.monotonic()
+    elif near_since is not None:
+        near_since=None;away_since=now
+    # Keep a deliberate greeting visible briefly, then allow access underneath.
+    if action and action[0]=='stretch' and now-action[1]<3.6:protected=True
+    through,alpha=avoid.step(now,on_pet or on_card,protected)
+    passthrough(through,alpha)
+
+
 def animate():
     global deadline
     now=time.perf_counter()
+    if not testing:proximity(now)
     if scene:
         photo=current_picture(now)
         if photo is not None:
@@ -493,19 +565,10 @@ def draw():
 
     if len(hist)>=2 and all(h[2] is None for h in hist[-2:]) and mood not in ('ask','done'):
         mood='oops'
-    if timer.start is not None and mood!='ask':
-        if timer.phase=='focus':
-            mood='focus'
-        else:
-            mood='tea'
-    if timer.notice:
-        if now<celebrate:mood='done'
-        elif timer.phase=='break':mood='tea'
-
     if now<touch_until:
         mood='pat'
 
-    resting=not main and not nap and timer.start is None and mood in ('idle','tea')
+    resting=not main and not nap and mood=='idle'
     scene=mood,int(pet_size*scale),resting
     photo=current_picture(time.perf_counter())
     if photo is not None:
@@ -521,29 +584,10 @@ def draw():
         rect(16,46,W-32,1,'#323950')
         switch(67,'登录自启',startup.exists(),autostart)
     elif page=='closet':draw_closet()
-    elif page=='focus':focus_view()
     else:main_view(main,stage,active,stale,data,stamp,hist,err)
     present_panel()
 
-def timer_text():
-    n=timer.remaining()
-    return f'{n//60:02}:{n%60:02}'
-
-def duration(seconds):
-    m=int(seconds//60)
-    return f'{m//60}时{m%60:02}分' if m>=60 else f'{m}分' if m else f'{int(seconds)}秒'
-
-def check_timer():
-    global celebrate
-    if timer.update():
-        celebrate=time.monotonic()+8
-        if sound and not testing:
-            import winsound
-            winsound.MessageBeep(winsound.MB_ICONASTERISK)
-
-
 def tick():
-    check_timer()
     if not testing and (DATA/'show').exists():
         (DATA/'show').unlink(missing_ok=True)
         show('main');root.lift();panel.lift()
@@ -584,13 +628,9 @@ if testing:
         assert layer.last[1]=='butterfly'
         pat()
         assert layer.last[1]=='pat'
-        click(canvas,16,94);assert timer.start is not None
-        click(canvas,16,94);assert timer.start is None
-        click(canvas,50,94);assert page=='focus'
-        click(canvas,235,18);assert page=='main'
-        click(canvas,96,94);assert page=='closet'
+        click(canvas,56,94);assert page=='closet'
         for j,expected in enumerate(ORDER):
-            if j:click(canvas,96,94)
+            if j:click(canvas,56,94)
             click(canvas, 60+112*(j%3),80+112*(j//3))
             assert outfit==expected and page=='main'
         wear(DEFAULT)
@@ -611,16 +651,16 @@ if testing:
         print('PASS',panel_id,hwnd,layer.count)
         root.after(350,snap)
     def snap():
-        timer.action('end');home();reveal()
+        home();reveal()
         root.after(250,check_surface)
     def owns(px,py):
         r=RECT();u.GetWindowRect(panel_id,ct.byref(r))
         point=POINT(r.left+round(px*scale),r.top+round(py*scale))
         return u.GetAncestor(u.WindowFromPoint(point),2)==panel_id
     def check_surface():
-        assert owns(96,94) and not owns(116,94)
-        assert not owns(82,80)
-        alpha=panel_image.getchannel('A').crop(tuple(round(v*scale) for v in (82,80,110,108)))
+        assert owns(96,94) and not owns(119,94)
+        assert not owns(84,80)
+        alpha=panel_image.getchannel('A').crop(tuple(round(v*scale) for v in (84,80,112,108)))
         assert len(alpha.getcolors())>2
         delay_hide()
         root.after(1100,finish)
@@ -628,7 +668,89 @@ if testing:
         assert not owns(96,94) and owns(30,30)
         print('PASS transparent hit testing')
         root.destroy()
-    if '--flicker' in sys.argv:
+    if '--avoid' in sys.argv:
+        def verify():
+            global origin,idle_since,state,action,touch_until
+            wear(10);show('main');root.update()
+            state=None;action=None
+            idle_since=time.monotonic()-118;draw()
+            assert layer.last[1]=='gesture'
+            idle_since=time.monotonic()-121;draw()
+            assert layer.last[1]=='sleep'
+            pat();assert action[0]=='stretch'
+            action=None;touch_until=0;draw()
+            p=POINT(x+round(72*scale),y+round(62*scale))
+            def owner(pt):return u.GetAncestor(u.WindowFromPoint(pt),2)
+            assert owner(p)==hwnd
+            r=RECT();u.GetWindowRect(panel_id,ct.byref(r))
+            card=POINT(r.left+30,r.top+32)
+            assert owner(card)==panel_id
+            t=time.perf_counter()
+            def hold(pt,sec):
+                nonlocal t
+                for _ in range(round(sec*20)):
+                    t+=.05;proximity(t,pt)
+                root.update_idletasks()
+            hold(p,.6);assert not passing
+            hold(p,1.3)
+            assert passing and owner(p)!=hwnd and owner(card)!=panel_id and layer.fade<.1
+            outside=POINT(20,20)
+            hold(outside,.55)
+            assert owner(p)==hwnd and owner(card)==panel_id and not passing
+            hold(card,2);assert passing
+            hold(outside,.6)
+            origin=(1,2,3,4,False,False)
+            hold(p,2);assert not passing
+            origin=None
+            show('closet');hold(p,2);assert not passing
+            show('main');reveal()
+            hold(POINT(r.left+56,r.top+94),2);assert not passing
+            show('');hold(p,2);assert passing
+            hold(outside,.6);assert not passing and owner(p)==hwnd
+            print('PASS: hover, underlying hit tests, restore, drag, closet, toolbar, pet alone')
+            root.destroy()
+        root.after(500,verify)
+
+    elif '--cross' in sys.argv:
+        from types import SimpleNamespace
+        def bounds(handle):
+            r=RECT();u.GetWindowRect(handle,ct.byref(r))
+            return r.left,r.top,r.right-r.left,r.bottom-r.top
+        def replay():
+            show('main')
+            for widget in (pet,canvas):
+                for xx in (2450,2559,2561,2650,3100,2580,2558,2280):
+                    handle=hwnd if widget is pet else panel_id
+                    bx,by,bw,bh=bounds(handle)
+                    start=SimpleNamespace(widget=widget,x_root=bx+bw//2,y_root=by+bh//2)
+                    press(start)
+                    event=SimpleNamespace(widget=widget,x_root=xx,y_root=500)
+                    move(event)
+                    root.update()
+                    before=bounds(hwnd),bounds(panel_id)
+                    release(event);root.update()
+                    after=bounds(hwnd),bounds(panel_id)
+                    print(xx,scale,before,after if before!=after else 'stable')
+                    assert [b[2:] for b in before]==[b[2:] for b in after]
+                    assert before[0][2:]==(round(144*scale),)*2
+                    assert before[1][2:]==(round(W*scale),round(H*scale))
+                    assert layer.size==before[0][2:] and panel_layer.size==before[1][2:]
+                    assert not layer_failed and not panel_failed
+                bx,by,bw,bh=bounds(handle)
+                press(SimpleNamespace(widget=widget,x_root=bx+bw//2,y_root=by+bh//2))
+                for xx in (*range(2290,2910,12),*range(2900,2250,-12)):
+                    event=SimpleNamespace(widget=widget,x_root=xx,y_root=440)
+                    move(event)
+                    root.update()
+                    xx0,yy0,ww,hh=bounds(handle)
+                    assert abs(xx0+ww/2-xx)<=1,(xx0,ww,xx)
+                    assert scale==(1 if xx<2560 else 2)
+                    assert bounds(hwnd)[2]==int(144*scale)
+                release(event)
+            print('CROSS PASS')
+            root.destroy()
+        root.after(500,replay)
+    elif '--flicker' in sys.argv:
         root.after(2400,pat)
         for i,j in enumerate(ORDER):root.after(5100+i*180,lambda j=j:wear(j))
         for ms in (850,1800,3850):

@@ -5,7 +5,7 @@ from butterfly import butterfly,pose,pixel_visit
 from sprite import sprite
 
 DEFAULT=9
-NAMES={9:'凌 · 常服',7:'花信 · 春装',8:'海盐 · 夏装',5:'秋邮 · 秋装',6:'初雪 · 冬装',4:'初见 · 像素原版'}
+NAMES={10:'星眠 · 居家服',9:'凌 · 常服',7:'花信 · 春装',8:'海盐 · 夏装',5:'秋邮 · 秋装',6:'初雪 · 冬装',4:'初见 · 像素原版'}
 ORDER=tuple(NAMES)
 
 @lru_cache(96)

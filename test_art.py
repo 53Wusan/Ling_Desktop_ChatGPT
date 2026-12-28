@@ -6,9 +6,9 @@ from wardrobe import ORDER, render
 
 
 class TestArtwork(unittest.TestCase):
-    def test_circle_and_timer_coverage(self):
+    def test_round_button_coverage(self):
         for scale in (1, 1.25, 1.5, 1.75, 2):
-            for width in (28, 72):
+            for width in (28, 35):
                 w, h = round(width*scale), round(28*scale)
                 mask = rounded(w, h, h/2, '#111825').getchannel('A')
                 self.assertEqual(mask.getpixel((0, 0)), 0)

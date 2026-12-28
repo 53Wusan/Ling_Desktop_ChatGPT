@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw
 
 FPS=20
 DURATION=6
-SHOE={9:(35,100),7:(37,102),8:(35,103),5:(36,103),6:(37,103)}
+SHOE={10:(35,101),9:(35,100),7:(37,102),8:(35,103),5:(36,103),6:(37,103)}
 
 def visit_frame(elapsed):
     # Sync entry and exit to the extended foot in the 2.4 s idle loop.
